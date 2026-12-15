@@ -2,14 +2,18 @@
 
 ## The sound path
 
-| | TrimUI OS | MustardOS |
-| --- | --- | --- |
-| Server | ALSA directly | PipeWire + WirePlumber **[muOS]** |
-| Built-in card | `audiocodec` (card 0, `sndcodec`) | same, as `alsa_output._sys_devices_platform_soc_sndcodec_sound_card0.playback.0.0` **[muOS]** |
-| Speaker | mono | mono (`audio/channel` = `Mono`) **[muOS]** |
-| Headphones | 3.5 mm, stereo | same |
-| Volume | firmware | `wpctl set-volume @DEFAULT_AUDIO_SINK@ N%` (`script/device/audio.sh`) **[muOS]** |
-| USB audio | ALSA card | PipeWire sink; `script/device/usbaudio.sh` switches to it **[muOS]** |
+| | TrimUI OS | NextUI | MustardOS |
+| --- | --- | --- | --- |
+| Server | ALSA directly | ALSA directly (no PipeWire) **[NextUI]** | PipeWire + WirePlumber **[muOS]** |
+| Built-in card | `audiocodec` (card 0, `sndcodec`) | same | same, as `alsa_output._sys_devices_platform_soc_sndcodec_sound_card0.playback.0.0` **[muOS]** |
+| Speaker | mono | mono | mono (`audio/channel` = `Mono`) **[muOS]** |
+| Headphones | 3.5 mm, stereo | same | same |
+| Volume | firmware | `keymon` (volume keys) **[NextUI]** | `wpctl set-volume @DEFAULT_AUDIO_SINK@ N%` (`script/device/audio.sh`) **[muOS]** |
+| USB audio | ALSA card | ALSA card; `audiomon` points `.asoundrc`'s `pcm.!default` at a USB-C DAC or a Bluetooth sink (bluealsa) **[NextUI]** | PipeWire sink; `script/device/usbaudio.sh` switches to it **[muOS]** |
+| Kernel, USB audio driver | TrimUI 4.9.191, built-in `snd-usb-audio` | the same (NextUI runs on the stock firmware) **[NextUI]** | the same (MustardOS ships TrimUI's 4.9.191 `kernel.bin`) **[muOS]** |
+
+Without PipeWire, plain SDL audio on NextUI is about PipeWire's ~18 ms shorter than on MustardOS. Through
+`lib/brickio`'s direct path the two should be alike: measure each with BrickIO Probe **[unverified]**.
 
 SDL2 reaches PipeWire on MustardOS either through its PipeWire driver or ALSA's PipeWire plugin. Log
 `SDL_GetCurrentAudioDriver()` at start so you know which **[app]**.
