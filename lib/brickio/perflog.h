@@ -1,9 +1,9 @@
 /* Performance log for the TrimUI Brick, Brick Hammer and Brick Pro ports
- * (shared by HI5 and RadioScan; keep the copies the same). It writes to
+ * (from brickio, shared by every sydilaxe TrimUI app: change it here, not in a copy). It writes to
  * log.txt (stderr), for troubleshooting and for tuning the audio settings on
  * either device:
  *
- *   SYS    at start: MustardOS, the board it names, this
+ *   SYS    at start: the firmware (TrimUI OS or MustardOS), the board, this
  *          build, the processor's governor and clock range, the memory
  *   STAT   every 10 s (every second at DETAIL): the audio callback's load
  *          (time spent making sound against the time a buffer lasts),

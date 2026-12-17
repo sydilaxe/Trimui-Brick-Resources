@@ -55,9 +55,11 @@ on. To start a new app, copy `examples/skeleton/` and the `src/` files it uses.
   `[unverified]`), as the docs do.
 - When a device test confirms or disproves something, fix the doc, move the item out of
   [docs/open-questions.md](docs/open-questions.md) and note the firmware version it was tested on.
-- `lib/brickio/`, `src/ringleds.*` and `src/perflog.*` are copies of Trimui-Trimfx-dev's, kept in step
-  by `.github/workflows/sync.yml` (daily: it opens a pull request when TrimFX's copy changes, tests
-  included). Change them in TrimFX, not here. `tools/sysinfo.sh` and `tools/mksdlstub.py` are copies
+- `lib/brickio/` (USB audio and MIDI, and the performance log) is a copy of a release of
+  [brickio](https://github.com/sydilaxe/Brickio-dev), kept up to date by `.github/workflows/sync.yml`
+  (daily: it opens a pull request when brickio has a newer release, tests included) or by hand with
+  `tools/brickio-update.sh`. Change it in brickio, not here. `src/ringleds.*` came from TrimFX and is
+  this repo's own now. `tools/sysinfo.sh` and `tools/mksdlstub.py` are copies
   from the sydilaxe apps; `brick_input`, `brick_zones` and `brick_midi` are standalone versions of their code.
   If you improve one in an app, bring it back here.
 - Before committing: `tests/run.sh`, `cd examples/skeleton && make package`, `cd tools && make`.
