@@ -24,12 +24,10 @@ jobs:
           for f in skeleton launch.sh mux_launch.sh wake_screen.sh sysinfo.sh glyph/skeleton.svg; do
             unzip -l examples/skeleton/build/Skeleton-mustardos.muxapp | grep -q "Skeleton/$f$" || { echo "::error::no $f"; exit 1; }
           done
-      - name: The shared code is TrimFX's
+      - name: lib/brickio is brickio's
         run: |
-          # lib/brickio, perflog and ringleds are kept as Trimui-Trimfx-dev's (sync.yml); a nudge, not a failure
-          git clone -q --depth 1 https://github.com/sydilaxe/Trimui-Trimfx-dev "$RUNNER_TEMP/trimfx" || exit 0
-          t="$RUNNER_TEMP/trimfx"
-          for f in lib/brickio src/perflog.c src/perflog.h src/ringleds.c src/ringleds.h; do
-            diff -rq "$t/$f" "$f" >/dev/null ||
-              echo "::warning title=Shared code differs from TrimFX::$f isn't the same as Trimui-Trimfx-dev's. Change it there; sync.yml brings it here."
-          done
+          # lib/brickio is a copy of a brickio release (sync.yml, tools/brickio-update.sh); a nudge, not a failure
+          ref=$(cut -d' ' -f1 lib/brickio/BRICKIO_VERSION)
+          sh tools/brickio-update.sh "$ref" || exit 0
+          git diff --quiet -- lib/brickio && [ -z "$(git status --porcelain -- lib/brickio)" ] ||
+            echo "::warning title=lib/brickio differs from brickio $ref::lib/brickio isn't brickio $ref's copy. Change it in Brickio-dev; sync.yml brings it here."

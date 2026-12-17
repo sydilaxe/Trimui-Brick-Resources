@@ -36,8 +36,8 @@ ALSA MIDI in PipeWire (`alsa.midi = true`) **[muOS]**.
 
 ## Settings that work **[app]**
 
-**For USB audio in and out, use [`lib/brickio`](../lib/brickio/README.md)** (TrimFX's module, shared by the
-apps). It does what this page describes and more: the USB interface first, opened direct through
+**For USB audio in and out, use [`lib/brickio`](../lib/brickio/README.md)** (a copy of
+[brickio](https://github.com/sydilaxe/Brickio-dev), shared by the apps). It does what this page describes and more: the USB interface first, opened direct through
 `plughw` (latency down from ~90 ms to ~25 ms), 32-bit float at the interface's own resolution and
 channels, real-time threads, a buffer that starts at 256 frames and grows only after dropouts, the
 input's clock drift followed, hot-plug and a watchdog. Its README has the latency table and the API.
