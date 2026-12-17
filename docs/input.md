@@ -2,8 +2,11 @@
 
 Under MustardOS the buttons show up in SDL2 as its `muOS-Keys` joystick, numbered differently on
 the Brick and the Brick Pro, so detect which one you have at run time. Code:
-[`src/brick_input.h`](../src/brick_input.h), which reads only muOS-Keys. TrimUI OS's own numbering is
-kept below for reference only: the apps no longer build for TrimUI OS or read its controller.
+[`src/brick_input.h`](../src/brick_input.h), which reads only muOS-Keys.
+
+**Under NextUI** there is only the stock TrimUI pad, with the **TrimUI OS / NextUI** numbers below (NextUI
+runs on top of TrimUI OS and reads the same pad). Tell the firmware apart before picking a table:
+`/opt/muos` exists on MustardOS, and NextUI exports `IS_NEXT=yes`. See [nextui.md](nextui.md).
 
 The Brick Hammer reads exactly as the Brick (same MustardOS board `tui-brick`, product id 2, same
 builds in the sydilaxe apps) **[app] [muOS]**.
@@ -16,13 +19,17 @@ MustardOS ships two GameController mappings per device, `modern.txt` and `retro.
 `SDL_GameController`, "A" moves when the user changes that setting. Raw `SDL_JoystickOpen` button
 numbers never move, so the buttons stay as labelled **[app]**.
 
+NextUI's stock SDL also has a GameController mapping for the pad, but it maps by **position**: A, the
+right-hand button, arrives as `SDL_CONTROLLER_BUTTON_B`. BrickIO Probe, which used the GameController API,
+quit on the first press of A (Brick, NextUI, 2026-12-15) **[probe]**. Read the raw joystick there too.
+
 ## Which controller is it?
 
 | Controller | Name | Vendor (GUID bytes 4-5) | Product (GUID bytes 8-9) |
 | --- | --- | --- | --- |
 | MustardOS, Brick / Hammer | `muOS-Keys` | `0x756d` ("mu") | 2 |
 | MustardOS, Brick Pro | `muOS-Keys` | `0x756d` | 3 |
-| TrimUI OS | TrimUI's own gamepad | other | other |
+| TrimUI OS / NextUI | TrimUI's own gamepad (`/dev/input/js0`) | other | other |
 
 Full GUIDs: Brick `060000006d750000020000006f730000`, Brick Pro `060000006d750000030000006f730000`
 **[muOS]**.
@@ -48,7 +55,7 @@ Set `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS` to `"1"` and handle `SDL_JOYDEVI
 
 `-` means "not a button there" (the d-pad is a hat; TrimUI OS's L2/R2 are axes).
 
-| Button | TrimUI OS Brick | TrimUI OS Brick Pro | MustardOS Brick / Hammer | MustardOS Brick Pro |
+| Button | TrimUI OS / NextUI Brick | TrimUI OS / NextUI Brick Pro | MustardOS Brick / Hammer | MustardOS Brick Pro |
 | --- | --- | --- | --- | --- |
 | D-pad | hat 0 | hat 0 | hat 0 | hat 0 |
 | A | 1 | 1 | 5 | 6 |
@@ -83,7 +90,7 @@ Notes:
 
 ## Axes **[app] [NextUI] [muOS]**
 
-| Axis | TrimUI OS (Brick Pro) | MustardOS Brick Pro |
+| Axis | TrimUI OS / NextUI (Brick Pro) | MustardOS Brick Pro |
 | --- | --- | --- |
 | 0 | left X | left X |
 | 1 | left Y | left Y |
@@ -94,7 +101,7 @@ Notes:
 
 - Range about -32767..32767 (NextUI says ±30k in practice); Y is negative **up**, so flip it if
   you want up = +1.
-- On TrimUI OS the Brick's L2/R2 are also axes 2 and 5. MustardOS's Brick has no axes in use
+- On TrimUI OS and NextUI the Brick's L2/R2 are also axes 2 and 5. MustardOS's Brick has no axes in use
   (its GameController map lists `leftx:a0, lefty:a1` but there is no stick).
 - L2/R2 as buttons from an axis: down above 16384, up below 8192 (hysteresis) **[app]**.
 - The Brick Pro's triggers are digital in use (spec sheets disagree on analog) **[web]**.
