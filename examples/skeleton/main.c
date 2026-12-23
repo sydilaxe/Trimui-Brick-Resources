@@ -274,7 +274,7 @@ int main(void)
                 midi_note = -1;
         /* the sound's devices: the watchdog, the buffer, and what to tell the player */
         int ua_notes = ua_tick();
-        for (int bit = 1; bit <= UA_NOTE_REOPEN; bit <<= 1)
+        for (int bit = 1; bit <= UA_NOTE_LAST; bit <<= 1) /* every note, CLOCK ... NOT LOCKED and later ones too */
             if (ua_notes & bit) {
                 char nb[96];
                 perf_log("AUDIO", "%s", ua_note_text(bit, nb, sizeof nb));
