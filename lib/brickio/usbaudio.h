@@ -71,6 +71,10 @@ typedef struct {
     /* the rate the audio runs at, decided (UA_RATE_DEVICE: each time the interface changes), called on the
      * main thread before the first process call at that rate, with the audio stopped */
     void (*rate_changed)(int hz, void *ud);
+    /* new in 0.9.1 (NULL keeps the old behaviour): the app's name ("TrimFX") as another Brick shows it, which puts the
+     * BRICK AUDIO row on the pop-up (ua_set_brick). The app compiles blink.c, blinkio.c, blinkauto.c and link.c, and
+     * doesn't use blinkauto itself */
+    const char *brick_name;
 } UaConfig;
 
 /* UaConfig.rate: the interface's own rate (48000 if it runs it, else the one it runs nearest), for an app
@@ -161,6 +165,7 @@ typedef struct {
     /* new in brickio 0.7 */
     int multichannel;                 /* process_mc: every channel goes to the app (in_ch / out_ch) */
     char key_out[24];                 /* the output interface's identity in audio.txt ("0926:0206") */
+    int out_dev_ch;                   /* the output interface's own channels (out_ch: with the iPad's, RECORD 4 / 8 CH) */
 } UaStatus;
 void ua_status(UaStatus *s);
 
@@ -187,3 +192,37 @@ int ua_clock(char *name, int n, int *valid);
 /* the next source (dir 1) or the one before (-1): kept for the interface (clock@<key> in audio.txt), and the audio
  * opened again on it */
 void ua_cycle_clock(int dir);
+/* new in 0.7.5: the output interface's own USB MIDI: -1 it has none, 0 left alone, 1 used (as before). Off
+ * (midi@<vendor:product>=off in audio.txt, the pop-up's USB MIDI row) lets go of its MIDI ports, for an interface
+ * whose MIDI on the same USB link stalls the audio (the bluebox on the Brick). Other MIDI interfaces still work */
+int ua_usb_midi(void);
+void ua_set_usb_midi(int on);
+/* new in 0.7.5: an iPad on the bottom port (uaipad.h, docs/ipad.md), the audio pop-up's IPAD USB row. -1 not here (the
+ * app ships no usb_f_uac2_bk.ko / usb_f_midi_bk.ko, or no device controller), else 0 off, 1 RECORD (the iPad records
+ * the app's output, a copy: the interface keeps playing), 2 SAMPLE (the iPad's audio is the app's input, in place of
+ * the interface's pair). MIDI both ways in either (the "Brick" MIDI port). The app's clock link is off while it's on,
+ * and back after; off when the app ends (ua_stop, which leaves the link off: the app is closing) */
+int ua_ipad(void);
+void ua_set_ipad(int mode);
+void ua_cycle_ipad(int dir);
+/* new in 0.9.1: sound to and from another Brick over the clock link's cable (blinkauto.h, docs/brick-audio.md), the
+ * pop-up's BRICK AUDIO row. -1 not here (UaConfig.brick_name not set, or <app>_BRICKAUDIO=0), else 0 off, 1 SEND (a copy
+ * of the app's output to every Brick on the hub in the top port that listens), 2 LISTEN (the bottom port in the other
+ * Brick's hub: its sound is the app's input, in place of the interface's pair). LISTEN and the iPad want the same port:
+ * turning one on turns the other off. The clock link carries on beside either. Off when the app starts */
+int ua_brick(void);
+void ua_set_brick(int mode);
+void ua_cycle_brick(int dir);
+/* the Bricks at the other end now, and the first one's app ("" none). rate (may be NULL): LISTEN, the rate its sound
+ * comes at when that isn't this app's (it is then not played), else 0 */
+int ua_brick_peers(char *name, int n, int *rate);
+/* 2 the iPad has the port, 1 the port is waiting for it, 0 off */
+int ua_ipad_port(void);
+/* new in 0.9.0: 2 (stereo, as before), 4 or 8 channels to or from the iPad, for an app with process_mc. SAMPLE: they're
+ * its inputs 1-4 or 1-8, in place of the interface's; the interface's channels past them stay. RECORD: the iPad gets
+ * its outputs 1-4 or 1-8, which the app makes even for an interface with fewer (that plays its own first ones).
+ * UaStatus.in_ch and out_ch count them. 24-bit up to 4 at 48 kHz, 16-bit for 8; no more than 4 at 88.2 and 96 kHz. The
+ * pop-up's row steps through them. ua_ipad_channels: what the port has now (2 when it's off). Setting them while the
+ * iPad is on sets the port up anew */
+int ua_ipad_channels(void);
+void ua_set_ipad_channels(int ch);

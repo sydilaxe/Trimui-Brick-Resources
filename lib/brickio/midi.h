@@ -57,6 +57,10 @@ unsigned midi_dropped(void);
 /* clock out to every device: 24 a beat at bpm, from a thread of its own on an absolute timetable;
  * start (FA) as it begins, stop (FC) at 0. A new bpm takes effect from the next tick */
 void midi_clock_out(float bpm);
+/* (0.7.5) port numbers (dev, as the hooks, midi_send_to and midi_port_name use them) are only good until a port is
+ * dropped: the last port takes a dropped one's number (a new port is added at the end). This moves on at each drop,
+ * so a number kept across calls can be checked (and the port looked up again) */
+unsigned midi_ports_gen(void);
 /* how many devices are open, and the first one's name ("" if none) */
 int midi_count(void);
 const char *midi_name(void);
@@ -64,6 +68,12 @@ const char *midi_name(void);
  * 0 if there is no such port */
 int midi_port_name(int dev, char *out, int n);
 void midi_stop(void);
+/* (0.7.5) leave a USB interface's MIDI alone (on 1), by its identity ("368e:0018"), or take it again (0): its ports
+ * are let go of at once and not opened while it's left alone. For an interface whose MIDI on the same USB link stalls
+ * the audio (the bluebox on the Brick: 60-80 ms stalls whenever its MIDI port is open). usbaudio.c sets it from
+ * midi@<vendor:product>=off in audio.txt and the pop-up's USB MIDI row. Any time, before or after midi_start */
+void midi_ignore(const char *key, int on);
+int midi_ignored(const char *key);
 #define midi_close midi_stop /* the older name (TrimFX) */
 
 /* ---------------------------------------------------------------- for an app with its own MIDI code

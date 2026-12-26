@@ -1,6 +1,7 @@
 /* The clock link between Bricks over USB (see link.h). */
 #define _GNU_SOURCE
 #include "link.h"
+#include "monotime.h"
 #include "blink.h"
 #include "rtsys.h"
 #include <sys/ioctl.h>
@@ -30,13 +31,6 @@
 #define DATA_NAME "Brick link data"
 #define DATA_FFS "brickdata"
 #define DATA_DIR "/tmp/brickdata-ffs"
-
-static uint64_t now_us(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
-}
 
 /* ------------------------------------------------------ descriptors */
 
@@ -269,13 +263,15 @@ static void (*sink)(const uint8_t *b, int n, uint64_t t_us, void *ud);
 static void *sink_ud;
 static void (*notice_fn)(const char *msg);
 static pthread_t th;
+static char last_app[48];
+static int started_once;
 
 int link_follow_state(void)
 {
     if (!set_up)
         return 0;
     uint64_t t = last_in;
-    return t && now_us() - t < 2000000 ? 2 : 1;
+    return t && mono_us() - t < 2000000 ? 2 : 1;
 }
 
 /* the gadget as it would be left by a run that didn't end cleanly, or ours now */
@@ -360,7 +356,7 @@ static void *loop(void *arg)
         /* blocks until a leader sends (or the port is let go, or link_follow_stop wakes it) */
         ssize_t r = read(ep1, buf, sizeof buf);
         if (r > 0) {
-            uint64_t t = now_us();
+            uint64_t t = mono_us();
             if ((!last_in || t - last_in > 2000000) && notice_fn)
                 notice_fn("LINK: FOLLOWING THE LEADER BRICK");
             last_in = t;
@@ -424,6 +420,7 @@ int link_follow_start(const char *app, void (*on_bytes)(const uint8_t *b, int n,
         return 0;
     }
     sink = on_bytes, sink_ud = ud, notice_fn = notice;
+    snprintf(last_app, sizeof last_app, "%s", app ? app : ""), started_once = 1; /* (for link_follow_resume) */
     char udc[64];
     if (access("/sys/kernel/config/usb_gadget", W_OK) != 0) {
         fprintf(stderr, "link: no USB gadget configfs here, not linking\n");
@@ -464,6 +461,12 @@ int link_follow_start(const char *app, void (*on_bytes)(const uint8_t *b, int n,
 }
 
 void link_follow_data(int on) { data_want = on; }
+
+int link_follow_resume(void)
+{
+    if (set_up || !started_once) return set_up;
+    return link_follow_start(last_app, sink, sink_ud, notice_fn);
+}
 
 int link_data_open(int *out_fd, int *in_fd)
 {

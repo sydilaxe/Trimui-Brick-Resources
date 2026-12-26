@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The routing page (part of brickio): see uaroute.h */
 #include "uaroute.h"
+#include "safefile.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -263,7 +264,7 @@ static void fix_lanes(const UarPage *p, UarRouting *r)
         }
         k = allowed_out(fl, list);
         if (in_list(list, k, L->out) < 0) L->out = UAR_OUT_MAIN;
-        L->mono = L->mono != 0, L->keep = L->keep != 0;
+        L->mono = L->mono != 0, L->keep = (fl & UAR_LANE_MIXED) || L->keep != 0;
     }
 }
 void uar_page_fix(UarPage *p)
@@ -347,7 +348,7 @@ static int shows(const UarPage *p, int lane, int f)
     case F_IN: return (fl & (UAR_LANE_INPUT | UAR_LANE_CHAIN)) != 0;
     case F_MONO: return (fl & (UAR_LANE_INPUT | UAR_LANE_CHAIN)) && in_is_ch(L->in);
     case F_OUT: return 1;
-    default: return out_is_own(L->out);
+    default: return out_is_own(L->out) && !(fl & UAR_LANE_MIXED);
     }
 }
 /* the rows shown now, in signal order: ROW_PRESET, then lane * NF + field */
@@ -589,7 +590,8 @@ static int chan_tok(const char *s)
 int uar_save(const UarPage *p, const char *path)
 {
     if (!p || !p->r || !path) return 0;
-    FILE *f = fopen(path, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, path);
     if (!f) return 0;
     for (int m = 0; m < clampn(p->n); m++) {
         const UarLane *L = &p->r->l[m];
@@ -597,7 +599,7 @@ int uar_save(const UarPage *p, const char *path)
         fprintf(f, "%s=in:%s out:%s%s%s\n", p->lanes[m].name, in_tok(L->in, a, sizeof a), out_tok(L->out, b, sizeof b),
                 L->mono ? " mono" : "", L->keep ? " keep" : "");
     }
-    return fclose(f) == 0;
+    return safe_close(&sf, 0); /* (no flush: this runs on every step of a held button) */
 }
 
 static void parse_lane(UarLane *L, char *v)
