@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The routing page (part of brickio): see uaroute.h */
 #include "uaroute.h"
+#include "safefile.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -46,11 +47,16 @@ int uar_in_chans(int in, int ch, int *c0)
     if (in_is_ch(in)) return chans(in - UAR_IN_CH, 0, ch, c0);
     return 0;
 }
+/* (usbaudio.c's: the outputs of an interface that was pulled out from among several. An app without it has none) */
+__attribute__((weak)) unsigned ua_out_missing(void);
 int uar_out_chans(int out, int ch, int *c0)
 {
-    if (out >= UAR_OUT_PAIR && out < UAR_OUT_CH) return chans(2 * (out - UAR_OUT_PAIR), 1, ch, c0);
-    if (out >= UAR_OUT_CH && out < UAR_NOUT) return chans(out - UAR_OUT_CH, 0, ch, c0);
-    return 0;
+    int c = 0, k = 0;
+    if (out >= UAR_OUT_PAIR && out < UAR_OUT_CH) k = chans(2 * (out - UAR_OUT_PAIR), 1, ch, &c);
+    if (out >= UAR_OUT_CH && out < UAR_NOUT) k = chans(out - UAR_OUT_CH, 0, ch, &c);
+    if (k && ua_out_missing && (ua_out_missing() >> c & 1u)) return 0;
+    if (k && c0) *c0 = c;
+    return k;
 }
 
 /* ---------------------------------------------------------------- presets */
@@ -263,7 +269,7 @@ static void fix_lanes(const UarPage *p, UarRouting *r)
         }
         k = allowed_out(fl, list);
         if (in_list(list, k, L->out) < 0) L->out = UAR_OUT_MAIN;
-        L->mono = L->mono != 0, L->keep = L->keep != 0;
+        L->mono = L->mono != 0, L->keep = (fl & UAR_LANE_MIXED) || L->keep != 0;
     }
 }
 void uar_page_fix(UarPage *p)
@@ -347,7 +353,7 @@ static int shows(const UarPage *p, int lane, int f)
     case F_IN: return (fl & (UAR_LANE_INPUT | UAR_LANE_CHAIN)) != 0;
     case F_MONO: return (fl & (UAR_LANE_INPUT | UAR_LANE_CHAIN)) && in_is_ch(L->in);
     case F_OUT: return 1;
-    default: return out_is_own(L->out);
+    default: return out_is_own(L->out) && !(fl & UAR_LANE_MIXED);
     }
 }
 /* the rows shown now, in signal order: ROW_PRESET, then lane * NF + field */
@@ -589,7 +595,8 @@ static int chan_tok(const char *s)
 int uar_save(const UarPage *p, const char *path)
 {
     if (!p || !p->r || !path) return 0;
-    FILE *f = fopen(path, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, path);
     if (!f) return 0;
     for (int m = 0; m < clampn(p->n); m++) {
         const UarLane *L = &p->r->l[m];
@@ -597,7 +604,7 @@ int uar_save(const UarPage *p, const char *path)
         fprintf(f, "%s=in:%s out:%s%s%s\n", p->lanes[m].name, in_tok(L->in, a, sizeof a), out_tok(L->out, b, sizeof b),
                 L->mono ? " mono" : "", L->keep ? " keep" : "");
     }
-    return fclose(f) == 0;
+    return safe_close(&sf, 0); /* (no flush: this runs on every step of a held button) */
 }
 
 static void parse_lane(UarLane *L, char *v)

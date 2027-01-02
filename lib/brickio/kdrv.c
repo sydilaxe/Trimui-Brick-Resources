@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <glob.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -54,7 +55,10 @@ int kd_load(const char *ko)
         return -1;
     }
 #ifdef SYS_finit_module
-    long r = syscall(SYS_finit_module, fd, "", 0);
+    /* one MIDI input transfer queued, not 7: with 7, an open MIDI port (a bluebox's, clock running) stalled the audio
+     * for ~65 ms at a time at small buffers; 1 ran 64 x 3 and 96 x 3 clean (Probe, 0.7.5). A module without the
+     * parameter ignores it */
+    long r = syscall(SYS_finit_module, fd, "midi_in_urbs=1", 0);
     int e = errno;
 #else
     long r = -1;
@@ -146,7 +150,7 @@ static int dev_key(const char *iface, char *key, size_t n) /* (key: 24 bytes) */
 }
 
 /* every interface on driver `from` moved to `to` (one that `to` won't take goes back to `from`); to the new
- * driver, only the devices the filter wants there */
+ * driver, only the devices the filter wants there; back to the built-in one, only those it doesn't */
 static int move_all(const char *from, const char *to)
 {
     char p[256], names[16][64];
@@ -159,12 +163,13 @@ static int move_all(const char *from, const char *to)
         size_t l = strlen(e->d_name);
         if (!strchr(e->d_name, ':') || l >= sizeof names[0]) continue; /* 1-1.2:1.0: an interface */
         char key[24];
-        if (filter && !strcmp(to, NEW) && dev_key(e->d_name, key, sizeof key) && !filter(key)) { kept++; continue; }
+        if (filter && dev_key(e->d_name, key, sizeof key) && !filter(key) == !strcmp(to, NEW)) { kept++; continue; }
         memcpy(names[n++], e->d_name, l + 1);
     }
     closedir(d);
     if (!n) {
-        if (kept) snprintf(note, sizeof note, "no USB interface moved to %s: %d kept on the built-in driver (their setting)", to, kept);
+        if (kept) snprintf(note, sizeof note, "no USB interface moved to %s: %d kept on %s (their setting)", to, kept,
+                           strcmp(to, NEW) ? "the newer driver" : "the built-in driver");
         return 0;
     }
     /* all off the first driver first: its control interface lets its streams go with it */
@@ -185,8 +190,21 @@ static int move_all(const char *from, const char *to)
         back++;
     }
     snprintf(note, sizeof note, "%d USB interface%s moved to %s%s%s", moved, moved == 1 ? "" : "s", to,
-             back ? ", the rest given back" : "", kept ? "; others kept on the built-in driver (their setting)" : "");
+             back ? ", the rest given back" : "", kept ? (strcmp(to, NEW) ? "; others kept on the newer driver (their setting)" : "; others kept on the built-in driver (their setting)") : "");
     return moved;
+}
+
+/* transfers the newer driver never got back from the host controller. Unbinding the interface waits for them in the
+ * kernel, for good: the app would freeze as it ends */
+static int stuck(void)
+{
+    char p[256], l[32];
+    snprintf(p, sizeof p, "%s/sys/module/snd_usb_audio_bk/parameters/stuck_urbs", root);
+    FILE *f = fopen(p, "r");
+    if (!f) return 0;
+    if (!fgets(l, sizeof l, f)) l[0] = 0;
+    fclose(f);
+    return atoi(l) > 0;
 }
 
 int kd_take(void)
@@ -198,6 +216,10 @@ int kd_take(void)
 int kd_give_back(void)
 {
     if (!kd_loaded()) return -1;
+    if (stuck()) {
+        snprintf(note, sizeof note, "left on the newer driver: a USB transfer never came back. Restart the Brick to use the interface again");
+        return -1;
+    }
     return move_all(NEW, OLD);
 }
 
@@ -245,16 +267,24 @@ static int implicit_fb(int card)
     return 0;
 }
 
+int kd_card_driver(int card, char *d, int n)
+{
+    char p[256], l[256];
+    d[0] = 0;
+    /* /sys/class/sound/cardN/device is its USB interface */
+    snprintf(p, sizeof p, "%s/sys/class/sound/card%d/device/driver", root, card);
+    const ssize_t k = card < 0 ? 0 : readlink(p, l, sizeof l - 1);
+    if (k <= 0) return 0;
+    l[k] = 0;
+    snprintf(d, (size_t)n, "%s", strrchr(l, '/') ? strrchr(l, '/') + 1 : l);
+    return 1;
+}
+
 int kd_lowlat(int card, char *why, int n)
 {
-    char p[256], l[256], acc[48] = "";
+    char p[256], l[256], d[64], acc[48] = "";
     why[0] = 0;
-    /* the card's driver: /sys/class/sound/cardN/device is its USB interface */
-    snprintf(p, sizeof p, "%s/sys/class/sound/card%d/device/driver", root, card);
-    ssize_t k = readlink(p, l, sizeof l - 1);
-    if (k <= 0) return -1;
-    l[k] = 0;
-    const char *d = strrchr(l, '/') ? strrchr(l, '/') + 1 : l;
+    if (!kd_card_driver(card, d, sizeof d)) return -1;
     if (strcmp(d, NEW)) {
         snprintf(why, (size_t)n, "card %d on %s: no low-latency playback (that's Linux 5.15's driver)", card, d);
         return 0;
@@ -275,7 +305,7 @@ int kd_lowlat(int card, char *why, int n)
     if (!*acc) return -1; /* closed: not playing yet */
     snprintf(p, sizeof p, "%s/sys/module/snd_usb_audio_bk/parameters/lowlatency", root);
     if (read_line(p, l, sizeof l) == 0 && (l[0] == 'N' || l[0] == '0')) {
-        snprintf(why, (size_t)n, "card %d on %s, low-latency playback OFF: the module was loaded with lowlatency=0", card, NEW);
+        snprintf(why, (size_t)n, "card %d on %s, low-latency playback OFF: its lowlatency parameter is off", card, NEW);
         return 0;
     }
     if (implicit_fb(card)) {

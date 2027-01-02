@@ -1,6 +1,7 @@
 /* Performance log: see perflog.h. From brickio: change it here, not in an app's copy. */
 #define _GNU_SOURCE
 #include "perflog.h"
+#include "plat.h"
 
 #include <dirent.h>
 #include <math.h>
@@ -28,7 +29,7 @@ static uint64_t a_us_sum, a_frames;
 /* the audio thread's own: the sound made against real time, for dropouts */
 static int a_rate = 48000, a_bufsz;
 static int a_reset = 1;
-static uint64_t a_clock0, a_prev;
+static uint64_t a_clock0, a_open, a_prev;
 static double a_made_us; /* exact: frames / rate doesn't divide into whole microseconds */
 static int a_rt = -1;
 static char a_dev[96];
@@ -123,9 +124,9 @@ static long temperature(void)
 
 static void system_line(void)
 {
-    int muos = access("/opt/muos", F_OK) == 0;
+    Plat plat = plat_get();
     char board[64], gov[32], model[64] = "";
-    read_line("/opt/muos/device/config/board/name", board, sizeof board);
+    plat_board(plat, board, sizeof board);
     read_line(CPU "cpu0/cpufreq/scaling_governor", gov, sizeof gov);
     const char *m = getenv("TRIMUI_MODEL");
     if (m)
@@ -139,13 +140,13 @@ static void system_line(void)
     if (temperature() >= 0)
         snprintf(temp, sizeof temp, "%ld C", temperature());
     perf_log("SYS", "%s%s%s%s, build %s, %ld cores, governor %s, %s, memory %ld MB (%ld free), %s",
-             muos ? "MustardOS" : "TrimUI OS", board[0] ? ", board " : "", board, model,
+             plat_name(plat), board[0] ? ", board " : "", board, model,
              build_name ? build_name : "brick + brickpro", sysconf(_SC_NPROCESSORS_ONLN), gov[0] ? gov : "?", clock,
              pages > 0 ? pages * (psz / 1024) / 1024 : -1, avail > 0 ? avail * (psz / 1024) / 1024 : -1, temp);
     /* the Brick build on a Brick Pro has no sticks (and the other way round, the
-     * sticks' axes are read as nothing): MustardOS names the board */
-    if (build_name && board[0]) {
-        int pro = strstr(board, "brick-pro") != NULL || strstr(board, "brickpro") != NULL;
+     * sticks' axes are read as nothing): MustardOS names the board, NextUI's DEVICE does */
+    if (build_name && board[0] && plat_is_pro(board) >= 0) {
+        int pro = plat_is_pro(board);
         if (pro != !strcmp(build_name, "brickpro"))
             perf_log("HINT", "this is the %s build on a %s: install the %s package", build_name,
                      pro ? "Brick Pro" : "Brick", pro ? "brickpro" : "brick");
@@ -202,14 +203,15 @@ uint64_t perf_audio_begin(int frames)
     double buf_us = (double)frames * 1e6 / (double)a_rate;
     if (AT(a_reset)) {
         SET(a_reset, 0);
-        a_clock0 = t, a_made_us = 0, a_prev = 0;
+        a_clock0 = a_open = t, a_made_us = 0, a_prev = 0;
     }
     else {
         /* the sound made so far against the time gone by: more than three
          * buffers behind, the device ran dry (a dropout); start counting again */
         double gone = (double)(t - a_clock0);
         if (gone > a_made_us + 3 * buf_us) {
-            ADD(a_late, 1);
+            if (t - a_open >= 500000) /* (not in the first half second: the device is starting) */
+                ADD(a_late, 1);
             a_clock0 = t - (uint64_t)a_made_us;
         }
         /* ahead by more than two buffers (callbacks in a burst, or a device
@@ -267,13 +269,22 @@ static void jump_found(float size, float typ)
     }
 }
 
+static float g_now = 1.f, g_step;
+static int g_left;
+void perf_audio_gain(float g0, float g1, int frames)
+{
+    g_now = g0, g_step = frames > 0 ? (g1 - g0) / (float)frames : 0.f, g_left = frames;
+}
+
 void perf_audio_output(const int16_t *s, int frames)
 {
     float pk = j_pk;
     for (int i = 0; i < frames; i++) {
         float d = 0.f; /* the sharper channel's turn */
+        const float g = g_left > 0 ? g_now : 1.f;
+        if (g_left > 0) g_now += g_step, g_left--;
         for (int c = 0; c < 2; c++) {
-            float x = s[i * 2 + c] / 32768.f;
+            float x = s[i * 2 + c] / 32768.f * g;
             float dc = fabsf(x - 2.f * j_prev[c][1] + j_prev[c][0]);
             j_prev[c][0] = j_prev[c][1], j_prev[c][1] = x;
             if (dc > d)
